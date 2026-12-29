@@ -92,3 +92,23 @@ class TestDcfFromFinancials:
         f["market_cap"] = 100000_0000_0000  # 매우 높은 시총
         result = dcf_from_financials(f)
         assert result["upside"] < 0
+
+
+class TestDcfWithEmptyValues:
+    BASE = {
+        "operating_income": 100, "tax_expense": 20, "depreciation": 10, "capex": 30,
+        "operating_cash_flow": 120, "current_assets": 200, "current_liabilities": 100,
+        "cash": 50, "total_debt": 80, "shares_outstanding": 10, "market_cap": 500,
+    }
+
+    def test_empty_tax_uses_default_rate(self):
+        assert dcf_from_financials({**self.BASE, "tax_expense": None})["tax_rate"] == 0.22
+
+    def test_empty_cash_and_depreciation_count_as_zero(self):
+        empty = dcf_from_financials({**self.BASE, "cash": None, "depreciation": None})
+        zero = dcf_from_financials({**self.BASE, "cash": 0, "depreciation": 0})
+        assert empty == zero
+
+    @pytest.mark.parametrize("key", ["capex", "total_debt"])
+    def test_empty_capex_or_debt_is_not_valued(self, key):
+        assert dcf_from_financials({**self.BASE, key: None}) is None

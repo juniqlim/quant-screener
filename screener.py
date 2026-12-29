@@ -7,8 +7,17 @@ DB_PATH = os.path.join(os.path.dirname(__file__), "kr.db")
 
 # 금융업종 키워드 — sector 또는 종목명에서 필터
 FINANCIAL_SECTORS = {"은행", "증권", "보험", "카드", "캐피탈", "저축은행", "금융"}
-FINANCIAL_NAME_KEYWORDS = {"금융", "은행", "보험", "증권", "캐피탈", "저축", "파이낸셜", "지주"}
+FINANCIAL_NAME_KEYWORDS = {"금융", "은행", "보험", "증권", "캐피탈", "저축", "파이낸셜", "지주", "신탁"}
 HOLDING_NAME_KEYWORDS = {"홀딩스", "홀딩", "지주"}
+# 이름에 "보험"·"은행"이 없는 금융회사 (생명과학·인포뱅크 등과 구분하려고 끝말로 판별)
+FINANCIAL_NAME_ENDINGS = ("생명", "화재", "해상", "코리안리",
+                          "카카오뱅크", "케이뱅크", "아이엠뱅크")
+
+
+def is_financial_name(name):
+    """회사명으로 금융회사인지 판별."""
+    return (any(kw in name for kw in FINANCIAL_NAME_KEYWORDS)
+            or name.endswith(FINANCIAL_NAME_ENDINGS))
 
 
 # --- Magic Formula 계산 ---
@@ -96,11 +105,15 @@ def dcf_from_financials(financial, growth_rate=0.05, wacc=0.10, terminal_growth=
     if not shares or shares <= 0:
         return None
 
-    ebit = financial["operating_income"]
-    tax_expense = financial.get("tax_expense", 0)
-    tax_rate = tax_expense / ebit if ebit > 0 and tax_expense > 0 else 0.22
-    depreciation = financial.get("depreciation", 0)
     capex = financial.get("capex", 0)
+    total_debt = financial.get("total_debt", 0)
+    if capex is None or total_debt is None:  # 0으로 보면 적정가가 부풀려진다
+        return None
+
+    ebit = financial["operating_income"]
+    tax_expense = financial.get("tax_expense") or 0
+    tax_rate = tax_expense / ebit if ebit > 0 and tax_expense > 0 else 0.22
+    depreciation = financial.get("depreciation") or 0
     ocf = financial.get("operating_cash_flow", 0)
 
     # FCF 산출: OCF가 있으면 OCF - CAPEX, 없으면 EBIT 기반
@@ -127,7 +140,7 @@ def dcf_from_financials(financial, growth_rate=0.05, wacc=0.10, terminal_growth=
         projected = [fcf * (1 + growth_rate) ** i for i in range(1, projection_years + 1)]
         enterprise_value = calculate_dcf_value(projected, wacc, terminal_growth)
 
-    equity_value = enterprise_value - financial.get("total_debt", 0) + financial.get("cash", 0)
+    equity_value = enterprise_value - total_debt + (financial.get("cash") or 0)
     dcf_price = equity_value / shares
     current_price = financial["market_cap"] / shares
     upside = (dcf_price - current_price) / current_price if current_price > 0 else 0
@@ -199,7 +212,7 @@ def load_stocks_from_db(bsns_year, db_path=DB_PATH):
         sector = r["sector"] or ""
         if any(kw in sector for kw in FINANCIAL_SECTORS):
             continue
-        if any(kw in name for kw in FINANCIAL_NAME_KEYWORDS):
+        if is_financial_name(name):
             continue
         stocks.append({
             "stock_code": r["stock_code"],
@@ -328,7 +341,7 @@ def load_all_stocks_for_dcf(bsns_year, db_path=DB_PATH):
         sector = r["sector"] or ""
         if any(kw in sector for kw in FINANCIAL_SECTORS):
             continue
-        if any(kw in name for kw in FINANCIAL_NAME_KEYWORDS):
+        if is_financial_name(name):
             continue
         if any(kw in name for kw in HOLDING_NAME_KEYWORDS):
             continue

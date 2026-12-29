@@ -5,7 +5,9 @@ import os
 import re
 import sqlite3
 
-from screener import load_stocks_from_db, rank_stocks, screen_dcf, DB_PATH
+from screener import (
+    load_stocks_from_db, rank_stocks, screen_dcf, DB_PATH, FINANCIAL_NAME_ENDINGS,
+)
 from ultra_screener import load_ultra_stocks_from_db, rank_ultra
 
 TOP_N_ULTRA = 100
@@ -102,14 +104,15 @@ TOP_N_FCF = 100
 #  유통: IFRS16 리스원금 상환이 영업이 아닌 재무로 빠져 FCF 과대
 FCF_DISTORT_KW = [
     "은행", "증권", "보험", "캐피탈", "캐피털", "카드", "저축",
-    "금융", "인베스트", "자산운용", "리츠", "신용정보", "파이낸셜",
+    "금융", "인베스트", "자산운용", "리츠", "신용정보", "파이낸셜", "신탁",
     "백화점", "마트", "홈쇼핑", "면세", "유통", "리테일", "쇼핑",
 ]
 
 
 def is_fcf_distorted(name):
     """회사명이 FCF 착시 업종(금융·유통) 키워드를 포함하면 True."""
-    return any(kw in name for kw in FCF_DISTORT_KW)
+    return (any(kw in name for kw in FCF_DISTORT_KW)
+            or name.endswith(FINANCIAL_NAME_ENDINGS))
 
 
 def fcf_yield_map(records):

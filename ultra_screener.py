@@ -6,10 +6,11 @@
 import os
 import sqlite3
 
+from screener import is_financial_name
+
 DB_PATH = os.path.join(os.path.dirname(__file__), "kr.db")
 
 FINANCIAL_SECTORS = {"은행", "증권", "보험", "카드", "캐피탈", "저축은행", "금융"}
-FINANCIAL_NAME_KEYWORDS = {"금융", "은행", "보험", "증권", "캐피탈", "저축", "파이낸셜", "지주"}
 
 
 def calc_inverse_per(per):
@@ -250,7 +251,7 @@ def load_ultra_stocks_from_db(bsns_year, db_path=DB_PATH):
         sector = r["sector"] or ""
         if any(kw in sector for kw in FINANCIAL_SECTORS):
             continue
-        if any(kw in name for kw in FINANCIAL_NAME_KEYWORDS):
+        if is_financial_name(name):
             continue
 
         prev = prev_map.get(r["stock_code"], {})
