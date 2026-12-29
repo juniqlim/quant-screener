@@ -26,7 +26,15 @@ Ultra·DCF·Magic Formula 각 전략 순위 합산 (미포함 종목은 101위 �
 | `screener.py` | Magic Formula + DCF 스크리너 |
 | `ultra_screener.py` | 울트라 전략 스크리너 |
 | `index.html` | 결과 표시 웹페이지 (GitHub Pages 배포) |
-| `magic_formula.db` | 수집된 재무 데이터 (SQLite) |
+| `fetch_us.py` | SEC EDGAR에서 미국 연간 재무제표 수집 → `us.db` |
+| `fetch_us_quarter.py` | SEC EDGAR에서 미국 분기 재무제표·티커 수집 → `us.db` |
+| `fetch_kr_quarter.py` | DART에서 한국 분기 재무제표 수집 → `kr.db` |
+| `dart_archive.py` | DART 응답 원본 보관·재사용 |
+| `refill_kr.py` | `kr.db`의 빈 재무 값 채우기 |
+| `kr_growth.html`, `us_growth.html` | 영업이익이 매년 20% 이상 늘어난 한국·미국 기업 |
+| `kr.db` | 한국 재무·시세 (원) |
+| `us.db` | 미국 재무 (달러) |
+| `raw_kr.db` | DART 원본 응답 (용량이 커서 git 제외) |
 
 ## 실행
 

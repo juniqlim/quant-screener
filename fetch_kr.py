@@ -2,6 +2,7 @@
 
 import math
 import os
+import re
 import socket
 import sqlite3
 import time
@@ -11,6 +12,8 @@ socket.setdefaulttimeout(30)  # 네트워크 무한 대기 방지 (2026-07-06: 2
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
+
+from dart_archive import DartArchive, DartLimitExceeded
 
 try:
     import opendartreader as OpenDartReader
@@ -22,7 +25,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - exercised in runtime env
     krx = None
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "magic_formula.db")
+DB_PATH = os.path.join(os.path.dirname(__file__), "kr.db")
 API_KEY_PATH = os.path.expanduser("~/.dart_api_key")
 KRX_CRED_PATH = os.path.expanduser("~/.krx_credentials")
 
@@ -36,7 +39,9 @@ def _load_krx_credentials():
         os.environ.setdefault("KRX_PW", lines[1].strip())
 
 _load_krx_credentials()
-CALL_DELAY = 0.7  # DART API: 100 req/min
+CALL_DELAY = 0.7  # 실패 후 재시도 대기
+OCF_ID = "ifrs-full_CashFlowsFromUsedInOperatingActivities"
+OCF_NAME = re.compile(r"영업활동(으로|으로부터의|으로인한|의)?(순)?현금흐름$")
 PREV_REPORT_CODE_MAP = {
     "11014": "11012",  # Q3 -> H1
     "11012": "11013",  # H1 -> Q1
@@ -394,8 +399,9 @@ def _fetch_finstate_with_retry(dart, stock_code, bsns_year, reprt_code):
     for attempt in range(3):
         try:
             df = dart.finstate(stock_code, bsns_year, reprt_code=reprt_code)
-            time.sleep(CALL_DELAY)
             return df
+        except DartLimitExceeded:
+            raise
         except Exception:
             time.sleep(CALL_DELAY * (attempt + 1))
     return None
@@ -405,8 +411,9 @@ def _fetch_finstate_all_with_retry(dart, stock_code, bsns_year, reprt_code, fs_d
     for attempt in range(3):
         try:
             df = dart.finstate_all(stock_code, bsns_year, reprt_code=reprt_code, fs_div=fs_div)
-            time.sleep(CALL_DELAY)
             return df
+        except DartLimitExceeded:
+            raise
         except Exception:
             time.sleep(CALL_DELAY * (attempt + 1))
     return None
@@ -509,6 +516,7 @@ def fetch_detail_accounts(dart, stock_code, bsns_year, reprt_code="11011"):
     for _, row in df.iterrows():
         acnt = str(row.get("account_nm", ""))
         sj = str(row.get("sj_nm", ""))
+        account_id = str(row.get("account_id", ""))
         amt = _parse_amount(row.get("thstrm_amount", ""))
 
         if "현금및현금성자산" in acnt or "현금 및 현금성자산" in acnt:
@@ -520,8 +528,8 @@ def fetch_detail_accounts(dart, stock_code, bsns_year, reprt_code="11011"):
             detail.setdefault("gross_profit", amt)
         elif "감가상각비" in acnt:
             detail.setdefault("depreciation", amt)
-        elif acnt == "영업활동현금흐름" and sj == "현금흐름표":
-            detail["operating_cash_flow"] = amt
+        elif sj == "현금흐름표" and (account_id == OCF_ID or OCF_NAME.search(acnt.replace(" ", ""))):
+            detail.setdefault("operating_cash_flow", amt)
         elif "유형자산의 취득" in acnt or "유형자산의취득" in acnt:
             detail["capex"] = abs(amt)  # 투자활동은 음수일 수 있음
         elif "법인세비용" == acnt or "법인세비용(수익)" == acnt:
@@ -535,7 +543,7 @@ def fetch_detail_accounts(dart, stock_code, bsns_year, reprt_code="11011"):
             detail["long_term_borrowings"] = amt
         elif acnt == "이익잉여금" and sj == "재무상태표":
             detail.setdefault("retained_earnings", amt)
-        elif acnt == "매출액" and sj in ("손익계산서", "포괄손익계산서"):
+        elif (acnt == "매출액" or account_id == "ifrs-full_Revenue") and sj in ("손익계산서", "포괄손익계산서"):
             detail.setdefault("quarterly_revenue", amt)
 
     if "short_term_borrowings" in detail or "long_term_borrowings" in detail:
@@ -661,6 +669,7 @@ def run(years=None, limit=None):
 
     _require_runtime_dependency(OpenDartReader, "OpenDartReader")
     dart = OpenDartReader.OpenDartReader(get_api_key())
+    archive = DartArchive(dart)
     conn = init_db()
 
     # 1) 상장기업 목록
@@ -705,12 +714,14 @@ def run(years=None, limit=None):
         print(f"[3] 재무데이터 수집 ({storage_key}, {len(targets)}개 중 {len(existing)}개 기존, {len(remaining)}개 신규)...")
 
         def _fetch_one(sc):
-            info = fetch_finstate(dart, sc, bsns_year, reprt_code=reprt_code)
+            info = fetch_finstate(archive, sc, bsns_year, reprt_code=reprt_code)
             if info is None:
                 return sc, None
-            detail = fetch_detail_accounts(dart, sc, bsns_year, reprt_code=reprt_code)
+            detail = fetch_detail_accounts(archive, sc, bsns_year, reprt_code=reprt_code)
             info.update(detail)
-            prev_income = fetch_previous_quarter_income(dart, sc, bsns_year, reprt_code=reprt_code)
+            if not info.get("revenue"):
+                info["revenue"] = info.get("quarterly_revenue", 0)
+            prev_income = fetch_previous_quarter_income(archive, sc, bsns_year, reprt_code=reprt_code)
             if prev_income:
                 prev_op = prev_income.get("operating_income_q")
                 prev_net = prev_income.get("net_income_q")

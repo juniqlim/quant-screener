@@ -3,7 +3,7 @@
 import sqlite3
 import os
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "magic_formula.db")
+DB_PATH = os.path.join(os.path.dirname(__file__), "kr.db")
 
 # 금융업종 키워드 — sector 또는 종목명에서 필터
 FINANCIAL_SECTORS = {"은행", "증권", "보험", "카드", "캐피탈", "저축은행", "금융"}

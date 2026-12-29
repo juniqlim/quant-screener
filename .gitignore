@@ -1,7 +1,8 @@
 __pycache__/
 .venv/
 .pytest_cache/
-!magic_formula.db
+!kr.db
+raw_kr.db
 *.log
 docs_cache/
 .DS_Store
